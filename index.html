@@ -839,7 +839,12 @@ const SEWER = {
   spawn: { x: 60, y: 320 },
   crate: { x: 96, y: 250, label: 'Разбитый ящик с припасами' },
   grate: { x: 322, y: 58, w: 50, h: 50 },
-  items: [],
+  items: [
+    { type: 'battery', x: 214, y: 252, label: 'Батарея для фонаря' },
+    { type: 'battery', x: 336, y: 236, label: 'Батарея для фонаря' },
+    { type: 'medkit',  x: 238, y: 356, label: 'Аптечка с затопленного ящика' },
+    { type: 'ammo',    x: 190, y: 330, label: 'Патроны .50 AE', gun: 'deagle', n: 14 }
+  ],
   props: [
     { x: 28,  y: 16,  w: 74, h: 26, kind: 'heli' },
     { x: 78,  y: 230, w: 30, h: 22, kind: 'crate' },
@@ -1678,6 +1683,13 @@ function buildSewer() {
     { x: 150, y: 300, w: 40, h: 52, kind: 'cabinet' },
     { x: 256, y: 40,  w: 38, h: 50, kind: 'locker' }
   ]) LEVEL_ADD_HIDE(h);
+
+  // предметы на дне
+  for (const it of level.items) {
+    const m = itemMesh(it);
+    root.add(m);
+    world.items.push(m);
+  }
 }
 function LEVEL_ADD_HIDE(h) {
   if (!level.hides) level.hides = [];
@@ -3453,10 +3465,10 @@ function startChapter(id) {
     flash.distance = 3400;
   } else if (level.id === 'sewer') {
     buildSewer();
-    hemi.color.setHex(0x2e4a44); hemi.groundColor.setHex(0x101815); hemi.intensity = 0.3;
-    amb.color.setHex(0x2a3a36); amb.intensity = 0.34;
+    hemi.color.setHex(0x2e4a44); hemi.groundColor.setHex(0x101815); hemi.intensity = 0.4;
+    amb.color.setHex(0x2a3a36); amb.intensity = 0.44;
     moon.intensity = 0.0;
-    flash.distance = 2400;
+    flash.distance = 2600;
   } else if (level.id === 'basement') {
     buildBasement();
     hemi.color.setHex(0x3a4450); hemi.groundColor.setHex(0x1a1712); hemi.intensity = 0.38;
