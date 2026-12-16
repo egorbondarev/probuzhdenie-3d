@@ -135,6 +135,11 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:non
 
 #hideov{position:absolute;inset:0;pointer-events:none;display:none}
 #hideov.on{display:block}
+#fade{
+  position:absolute;inset:0;pointer-events:none;background:#05070a;
+  opacity:0;transition:opacity .45s ease;
+}
+#fade.on{opacity:1}
 #hideov .slats{
   position:absolute;inset:0;
   background:
@@ -229,6 +234,7 @@ h2{font-size:max(16px,2.2cqw);margin:0 0 1.4cqw;letter-spacing:.14em;color:#efe6
   min-height:8cqw;
 }
 .intro-line .red{color:#d8542f}
+.intro-line .green{color:#6fc08a}
 .intro-line .dim{color:#8b8478}
 .intro-next{
   margin-top:3cqw;font-size:max(9px,.95cqw);letter-spacing:.34em;color:#a49b8b;
@@ -286,6 +292,7 @@ h2{font-size:max(16px,2.2cqw);margin:0 0 1.4cqw;letter-spacing:.14em;color:#efe6
   </div>
 
   <div id="hideov"><div class="slats"></div></div>
+  <div id="fade"></div>
   <div id="lock">КЛИКНИ, ЧТОБЫ ВЗЯТЬ УПРАВЛЕНИЕ<div class="lk-sub">WASD · МЫШЬ · ЛКМ · E · F · ESC</div></div>
 
   <!-- MENU -->
@@ -307,6 +314,7 @@ h2{font-size:max(16px,2.2cqw);margin:0 0 1.4cqw;letter-spacing:.14em;color:#efe6
       <div class="actions">
         <button class="btn primary" id="btnStart">ГЛАВА 1 · ПОДВАЛ</button>
         <button class="btn" id="btnLevel2">ГЛАВА 2 · ДЕРЕВНЯ</button>
+        <button class="btn" id="btnLevel3">ГЛАВА 3 · КАНАЛИЗАЦИЯ</button>
         <button class="btn" id="btnHow">КАК ИГРАТЬ</button>
       </div>
       <div class="foot">Звук включается кликом. Наушники обязательны.</div>
@@ -346,6 +354,8 @@ h2{font-size:max(16px,2.2cqw);margin:0 0 1.4cqw;letter-spacing:.14em;color:#efe6
         <li>Робота нельзя убить в подвале. Его можно <b>обмануть</b>: уйти, захлопнуть гермодверь, переждать в шкафу.</li>
         <li><b>Деревня.</b> Desert Eagle — 9 патронов, бьёт наповал; M16A1 — очередь на 30. <b>R</b> — перезарядка, <b>1/2</b> — смена ствола.</li>
         <li>На точке эвакуации надо <b>удержаться 26 секунд</b>: с окраин идёт подкрепление.</li>
+        <li><b>Канализация.</b> Вертолёт сбили, ты в коллекторе. В разбитом ящике у завала — оружие. В своде <b>решётка</b>: подойди к лестнице и нажми <b>E</b>, чтобы подняться в подвал.</li>
+        <li>В подвале найди <b>вентиль</b> — он даёт давление и разблокирует <b>гермодверь</b> в шлюз. Дверь и есть выход.</li>
       </ul>
       <div class="actions"><button class="btn primary" id="btnHowBack">ПОНЯТНО</button></div>
     </div>
@@ -407,7 +417,8 @@ const els = {
   overStats: $('overStats'), intro: $('intro'), introLine: $('introLine'),
   introNext: $('introNext'), btnAgain: $('btnAgain'),
   gunName: $('gunName'), gunAmmo: $('gunAmmo'),
-  cross: $('cross'), hint: $('hint'), vign: $('vign'), hideov: $('hideov'), lock: $('lock')
+  cross: $('cross'), hint: $('hint'), vign: $('vign'), hideov: $('hideov'), lock: $('lock'),
+  fade: $('fade')
 };
 
 /* ---------- math ---------- */
@@ -796,7 +807,99 @@ const VILLAGE = {
     { kind: 'grunt',   x: 700, y: 150, patrol: [{ x: 700, y: 150 }, { x: 700, y: 230 }] }
   ]
 };
-const LEVELS = { cellar: LEVEL, village: VILLAGE };
+/* ============================================================
+   ГЛАВА 3 · КАНАЛИЗАЦИЯ И ПОДВАЛ
+   Вертолёт сбили. Ты в коллекторе. Свет из решётки — наверх
+   в подвал. В подвале надо найти вентиль, чтобы открыть дверь.
+   ============================================================ */
+const FT = 10;                 // толщина внутренних перегородок
+const SEWER_H = 215;           // низкие своды коллектора
+const BASE_H = 300;            // высота подвала
+const SEWER_WALLS = [
+  { x: 0, y: 0, w: 400, h: 16 }, { x: 0, y: 384, w: 400, h: 16 },
+  { x: 0, y: 0, w: 16, h: 400 }, { x: 384, y: 0, w: 16, h: 400 },
+  // западная камера (завал) → центральный зал: проём y 110..290
+  { x: 122, y: 16, w: 16, h: 94 }, { x: 122, y: 290, w: 16, h: 94 },
+  // зал → ниша с решёткой: проём y 150..230
+  { x: 300, y: 16, w: 16, h: 134 }, { x: 300, y: 230, w: 16, h: 154 },
+  // бафлы в зале
+  { x: 198, y: 16, w: 14, h: 108 }, { x: 244, y: 292, w: 14, h: 92 }
+];
+const BASE_WALLS = [
+  { x: 0, y: 0, w: 400, h: 16 }, { x: 0, y: 384, w: 400, h: 16 },
+  { x: 0, y: 0, w: 16, h: 400 },
+  { x: 384, y: 0, w: 16, h: 290 }, { x: 384, y: 370, w: 16, h: 30 },
+  // перегородка насосная ↔ зал: проём y 90..170
+  { x: 180, y: 16, w: FT, h: 74 }, { x: 180, y: 170, w: FT, h: 214 },
+  // кладовая ↔ нижний коридор: проём x 250..320
+  { x: 190, y: 210, w: 60, h: FT }, { x: 320, y: 210, w: 64, h: FT }
+];
+const SEWER = {
+  id: 'sewer',
+  spawn: { x: 60, y: 320 },
+  crate: { x: 96, y: 250, label: 'Разбитый ящик с припасами' },
+  grate: { x: 322, y: 58, w: 50, h: 50 },
+  items: [],
+  props: [
+    { x: 28,  y: 16,  w: 74, h: 26, kind: 'heli' },
+    { x: 78,  y: 230, w: 30, h: 22, kind: 'crate' },
+    { x: 252, y: 330, w: 28, h: 24, kind: 'crate' },
+    { x: 170, y: 58,  w: 26, h: 26, kind: 'pump' },
+    { x: 318, y: 300, w: 44, h: 10, kind: 'pipe' },
+    { x: 160, y: 60,  w: 60, h: 14, kind: 'pipe' }
+  ],
+  lights: [
+    { x: 66,  y: 210, c: 0xff8a4a, i: .5 },
+    { x: 26,  y: 130, c: 0xff7a30, i: .26 },
+    { x: 214, y: 210, c: 0x6fae5a, i: .32 },
+    { x: 350, y: 84,  c: 0x8fb0d8, i: .7 },
+    { x: 290, y: 330, c: 0xffcf90, i: .26 }
+  ],
+  water: [
+    { x: 16,  y: 16, w: 106, h: 368, kind: 'water' },
+    { x: 138, y: 16, w: 246, h: 368, kind: 'water' }
+  ]
+};
+/* трубы идут под сводом — по ним не ходят, но и не запирают проход */
+SEWER.walls = SEWER_WALLS.concat(
+  SEWER.props.filter(p => p.kind !== 'pipe').map(p => Object.assign({ solid: true }, p))
+);
+
+const BASEMENT = {
+  id: 'basement',
+  spawn: { x: 218, y: 342 },
+  valve: { x: 46, y: 150, r: 26 },
+  hatch: { x: 196, y: 320, w: 44, h: 44 },
+  exit: { x: 322, y: 294, w: 56, h: 72 },
+  items: [
+    { type: 'gascan', x: 332, y: 120, label: 'КАНИСТРА · для генераторной панели' },
+    { type: 'medkit', x: 60,  y: 300, label: 'Аптечка' },
+    { type: 'medkit', x: 150, y: 118, label: 'Аптечка' },
+    { type: 'battery', x: 258, y: 340, label: 'Батарея для фонаря' }
+  ],
+  props: [
+    { x: 30,  y: 20,  w: 70, h: 30, kind: 'boiler' },
+    { x: 24,  y: 300, w: 24, h: 40, kind: 'pillar' },
+    { x: 268, y: 40,  w: 76, h: 26, kind: 'panel' },
+    { x: 96,  y: 250, w: 46, h: 24, kind: 'bench' },
+    { x: 196, y: 60,  w: 62, h: 14, kind: 'crate' },
+    { x: 330, y: 232, w: 30, h: 26, kind: 'sink' },
+    { x: 130, y: 40,  w: 34, h: 12, kind: 'pipes' }
+  ],
+  lights: [
+    { x: 46,  y: 150, c: 0xff5a2a, i: .26 },
+    { x: 250, y: 100, c: 0x9fb8d8, i: .5 },
+    { x: 216, y: 332, c: 0xa8d080, i: .34 },
+    { x: 350, y: 300, c: 0xff6a3a, i: .26 }
+  ],
+  floors: [{ x: 16, y: 16, w: 368, h: 368, kind: 'wet' }]
+};
+BASEMENT.walls = BASE_WALLS.concat(BASEMENT.props.map(p => Object.assign({ solid: true }, p)));
+
+/* гермодверь врезана в восточную стену: за ней шлюз наверх */
+BASEMENT.doors = [{ id: 'steeldoor', x: 384, y: 290, w: 16, h: 80, closed: true, locked: true }];
+
+const LEVELS = { cellar: LEVEL, village: VILLAGE, sewer: SEWER, basement: BASEMENT };
 /* шаблоны предметов: чистые копии на каждый заход, чтобы флаг taken не переживал смерть */
 const ITEM_TEMPLATES = {};
 for (const k in LEVELS) ITEM_TEMPLATES[k] = (LEVELS[k].items || []).map(it => Object.assign({}, it));
@@ -851,7 +954,8 @@ function glowSprite(color, size, opacity) {
 
 const world = {
   root: null, levelRoot: null, enemies: [], items: [], doors: [], hides: [],
-  bullets: [], tracers: [], fires: [], lamps: [], evac: null, amb: null
+  bullets: [], tracers: [], fires: [], lamps: [], evac: null, amb: null,
+  valve: null, grate: null, hatch: null, water: [], steam: []
 };
 
 function clearWorld() {
@@ -869,16 +973,39 @@ function clearWorld() {
   world.enemies = []; world.items = []; world.doors = []; world.hides = [];
   world.bullets = []; world.tracers = []; world.fires = []; world.lamps = [];
   world.evac = null;
+  world.valve = null; world.grate = null; world.hatch = null;
+  world.water = []; world.steam = [];
 }
 
 /* ---------- предметы ---------- */
 function itemMesh(it) {
   const g = new THREE.Group();
   const col = it.type === 'fuse' ? 0xe8792f : it.type === 'battery' ? 0xc9a83c :
-              it.type === 'part' ? 0x7fb0c0 : it.type === 'medkit' ? 0xd8d2c4 : 0x9aa0a4;
+              it.type === 'part' ? 0x7fb0c0 : it.type === 'medkit' ? 0xd8d2c4 :
+              it.type === 'gascan' ? 0xd06a2a : it.type === 'valve' ? 0x8ad0a8 : 0x9aa0a4;
   const em = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: .9, roughness: .5, metalness: .3 });
   let m;
-  if (it.type === 'fuse') {
+  if (it.type === 'gascan') {
+    m = new THREE.Group();
+    m.add(new THREE.Mesh(new THREE.BoxGeometry(22, 28, 14), em));
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 8, 8), new THREE.MeshStandardMaterial({ color: 0x2a2b2d, metalness: .8, roughness: .4 }));
+    cap.position.set(7, 18, 0); m.add(cap);
+    const hnd = new THREE.Mesh(new THREE.TorusGeometry(7, 2, 6, 10), new THREE.MeshStandardMaterial({ color: 0x2a2b2d, metalness: .7 }));
+    hnd.rotation.y = Math.PI / 2; hnd.position.set(-2, 16, 0); m.add(hnd);
+    g.add(m);
+  } else if (it.type === 'valve') {
+    m = new THREE.Group();
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(15, 3.6, 8, 18), em);
+    m.add(wheel);
+    for (let i = 0; i < 4; i++) {
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(28, 2.4, 2.4), em);
+      spoke.rotation.z = i * Math.PI / 4; m.add(spoke);
+    }
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 9, 10), new THREE.MeshStandardMaterial({ color: 0x9ad0b0, metalness: .7, roughness: .35 }));
+    hub.rotation.x = Math.PI / 2; m.add(hub);
+    m.rotation.x = -.5;
+    g.add(m);
+  } else if (it.type === 'fuse') {
     m = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, 26, 12), em);
     m.rotation.z = Math.PI / 2;
   } else if (it.type === 'part') {
@@ -927,6 +1054,93 @@ function hideMesh(h) {
   }
   g.position.set(W2(h.x + h.w / 2), 0, W2(h.y + h.h / 2));
   g.userData.hide = h;
+  return g;
+}
+
+/* ---------- декор канализации и подвала ---------- */
+function waterStrip(r) {
+  const w = W2(r.w), d = W2(r.h);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({
+    color: 0x2c4135, roughness: .12, metalness: .35, transparent: true, opacity: .82,
+    emissive: 0x08120c, emissiveIntensity: .6
+  }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(W2(r.x + r.w / 2), 0.5, W2(r.y + r.h / 2));
+  m.userData.kind = 'water';
+  return m;
+}
+
+function sewerProp(p) {
+  const g = new THREE.Group();
+  const w = W2(p.w || 30), d = W2(p.h || 30);
+  if (p.kind === 'heli') {
+    const body = box(w * .58, 62, d, MAT.rust, 0, 58, 0);
+    body.rotation.z = -.16; g.add(body);
+    const cab = box(w * .26, 46, d * .78, MAT.dark, -w * .24, 84, 0);
+    cab.rotation.z = -.16; g.add(cab);
+    const tail = box(w * .44, 16, 14, MAT.rust, w * .36, 62, 0);
+    tail.rotation.z = .45; g.add(tail);
+    const rotor = box(w * .78, 4, 9, MAT.dark, -w * .02, 116, 0);
+    rotor.rotation.z = .62; rotor.rotation.y = .4; g.add(rotor);
+    const gl = glowSprite(0xff7a30, 150, .38); gl.position.set(0, 70, 0); g.add(gl);
+    for (let i = 0; i < 4; i++) {
+      const deb = box(rand(12, 30), rand(7, 16), rand(9, 22), MAT.rust,
+        rand(-w / 2, w / 2), 7, rand(-d / 2, d / 2));
+      deb.rotation.y = rand(0, 3); g.add(deb);
+    }
+  } else if (p.kind === 'crate') {
+    g.add(box(w, d * .8, d, MAT.wood, 0, d * .4, 0));
+    g.add(box(w * 1.02, 5, d * 1.02, MAT.rust, 0, d * .8, 0));
+  } else if (p.kind === 'pump') {
+    g.add(box(w, 54, d, MAT.dark, 0, 27, 0));
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(d * .28, d * .28, w * .9, 12), MAT.rust);
+    c.rotation.z = Math.PI / 2; c.position.y = 62; g.add(c);
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, 120, 8), MAT.metal);
+    pipe.position.set(0, 90, 0); g.add(pipe);
+  } else if (p.kind === 'pipe') {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(d * .35, d * .35, w, 10), MAT.rust);
+    c.rotation.z = Math.PI / 2; c.position.y = d * .35 + 2; g.add(c);
+    for (const sgn of [-1, 1]) g.add(box(6, d * .5, 6, MAT.metal, sgn * w * .34, d * .25, 0));
+  } else if (p.kind === 'boiler') {
+    g.add(box(w, 105, d, MAT.rust, 0, 52, 0));
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(d * .44, d * .44, w * .72, 14), MAT.dark);
+    drum.rotation.z = Math.PI / 2; drum.position.y = 118; g.add(drum);
+    for (let i = 0; i < 3; i++) {
+      const pp = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 120, 8), MAT.metal);
+      pp.position.set(-w * .3 + i * w * .3, 176, d * .2); g.add(pp);
+    }
+  } else if (p.kind === 'pillar') {
+    g.add(box(w, BASE_H, d, MAT.concrete, 0, BASE_H / 2, 0));
+  } else if (p.kind === 'panel') {
+    g.add(box(w, 82, d, MAT.dark, 0, 96, 0));
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(w * .7, d * .32),
+      new THREE.MeshStandardMaterial({ color: 0x2e6b4a, emissive: 0x2f9a5e, emissiveIntensity: .55 }));
+    scr.position.set(0, 104, -d / 2 - .6); scr.rotation.y = Math.PI; g.add(scr);
+    for (const sgn of [-1, 1]) g.add(box(7, 96, 7, MAT.metal, sgn * w * .42, 48, 0));
+  } else if (p.kind === 'bench') {
+    g.add(box(w, 6, d, MAT.wood, 0, 74, 0));
+    for (const sgn of [-1, 1]) g.add(box(6, 74, 6, MAT.metal, sgn * w * .4, 37, 0));
+  } else if (p.kind === 'sink') {
+    g.add(box(w, 74, d, MAT.metal, 0, 37, 0));
+    g.add(box(w * .9, 10, d * .86, MAT.stone, 0, 78, 0));
+    const tap = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 26, 8), MAT.metal);
+    tap.position.set(0, 92, -d * .3); g.add(tap);
+  } else if (p.kind === 'shelf') {
+    g.add(box(w, d * 1.2, d * 2.6, MAT.wood, 0, d * .6, 0));
+    for (let i = 0; i < 3; i++) {
+      const c = box(rand(14, 26), rand(10, 18), rand(12, 20), MAT.rust,
+        rand(-w / 2 + 14, w / 2 - 14), d * 1.2 + 8 + i * 16, rand(-d, d));
+      c.rotation.y = rand(-.4, .4); g.add(c);
+    }
+  } else if (p.kind === 'pipes') {
+    for (let i = 0; i < 3; i++) {
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, d, 8), i % 2 ? MAT.rust : MAT.metal);
+      c.rotation.x = Math.PI / 2;
+      c.position.set(-w / 2 + 8 + i * (w / 3), 60 + i * 26, 0);
+      g.add(c);
+    }
+  }
+  g.position.set(W2(p.x + (p.w || 30) / 2), 0, W2(p.y + (p.h || 30) / 2));
   return g;
 }
 
@@ -1273,7 +1487,7 @@ function buildBunker() {
     root.add(m);
     world.hides.push(m);
   }
-  for (const d of LEVEL.doors) {
+  for (const d of doors) {
     const m = doorMesh(d);
     root.add(m);
     world.doors.push(m);
@@ -1320,6 +1534,292 @@ function buildBunker() {
   }
 
   // предметы
+  for (const it of level.items) {
+    const m = itemMesh(it);
+    root.add(m);
+    world.items.push(m);
+  }
+}
+
+/* ============================================================
+   ГЛАВА 3 · КАНАЛИЗАЦИЯ
+   ============================================================ */
+let grateBeam = null;
+function ceilPlane(w, d, tex, color, y) {
+  const t = tex.clone();
+  t.needsUpdate = true;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(w / TILE, d / TILE);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({
+    map: t, color: color || 0xffffff, roughness: .97, metalness: .02
+  }));
+  m.rotation.x = Math.PI / 2;
+  m.position.y = y;
+  return m;
+}
+
+function steamPuff(x, y, z, scale, op) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: GLOW, color: 0xbfd8cf, transparent: true, opacity: op === undefined ? .16 : op, depthWrite: false
+  }));
+  s.position.set(x, y, z);
+  s.scale.set(scale, scale, 1);
+  world.steam.push({ s, base: y, ph: rand(0, 6.28), sp: rand(.25, .5), sc: scale });
+  return s;
+}
+
+function grateMesh(gx, gy, gw, gh) {
+  const g = new THREE.Group();
+  const w = W2(gw), d = W2(gh);
+  const cy = SEWER_H;
+  // рама в своде
+  for (const [px, pz, bw, bd] of [
+    [0, -d / 2, w + 16, 14], [0, d / 2, w + 16, 14],
+    [-w / 2, 0, 14, d + 16], [w / 2, 0, 14, d + 16]
+  ]) g.add(box(bw, 16, bd, MAT.rust, px, cy - 8, pz));
+  // продольные прутья
+  for (let i = 0; i < 7; i++) {
+    const t = i / 6;
+    g.add(box(w, 8, 7, MAT.dark, 0, cy - 14, -d / 2 + t * d));
+  }
+  for (let i = 0; i < 3; i++) g.add(box(7, 6, d, MAT.dark, -w / 2 + (i + 1) * w / 4, cy - 20, 0));
+  // откинутая крышка люка
+  const lid = box(w * 1.02, 8, d * 1.02, MAT.rust, 0, 0, 0);
+  lid.position.set(w * .62, cy + 34, 0);
+  lid.rotation.z = -1.15; lid.rotation.x = .1;
+  g.add(lid);
+  // лестница от воды до свода
+  for (const sx of [-w * .34, w * .34]) g.add(box(7, cy - 24, 7, MAT.rust, sx, (cy - 24) / 2, 0));
+  for (let i = 0; i < 6; i++) g.add(box(w * .66, 5, 6, MAT.rust, 0, 34 + i * 30, 0));
+
+  g.position.set(W2(gx + gw / 2), 0, W2(gy + gh / 2));
+
+  // шахта: свет сверху
+  const hole = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color: 0x9fc0e0 }));
+  hole.rotation.x = Math.PI / 2; hole.position.set(0, cy + 2, 0); g.add(hole);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(w * .34, w * .62, cy - 10, 14, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xa8c8e8, transparent: true, opacity: .1, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.y = (cy - 10) / 2; g.add(beam);
+  grateBeam = beam;
+  const gl = glowSprite(0xa8c8e8, 380, .55); gl.position.set(0, cy - 8, 0); g.add(gl);
+  const li = new THREE.PointLight(0xa8c8e8, 1.9, 1100, 1.4);
+  li.position.set(0, cy - 30, 0); g.add(li);
+  g.userData.beam = beam;
+  return g;
+}
+
+function buildSewer() {
+  scene.background = new THREE.Color(0x05070a);
+  scene.fog = new THREE.FogExp2(0x060a0b, 0.0017);
+  const root = world.levelRoot;
+
+  const fw = W2(400), fd = W2(400);
+  const tile = floorPlane(fw, fd, TEX.floor, 0x6f6d64);
+  tile.position.set(W2(200), 0, W2(200));
+  root.add(tile);
+  root.add(ceilPlane(fw, fd, TEX.concrete, 0x4a4a44, SEWER_H));
+
+  // вода в лотках
+  for (const w of SEWER.water) {
+    const m = waterStrip(w);
+    root.add(m); world.water.push(m);
+    const ch = new THREE.Mesh(new THREE.BoxGeometry(W2(w.w), 26, W2(w.h)),
+      new THREE.MeshStandardMaterial({ color: 0x2a2c28, roughness: .9 }));
+    ch.position.set(W2(w.x + w.w / 2), -13, W2(w.y + w.h / 2));
+    root.add(ch);
+  }
+
+  for (const r of SEWER_WALLS) root.add(wallMesh(r, MAT.concrete, SEWER_H));
+  for (const p of SEWER.props) root.add(sewerProp(p));
+
+  // трубы вдоль свода
+  for (let i = 0; i < 3; i++) {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, W2(360), 8), i % 2 ? MAT.rust : MAT.metal);
+    pipe.rotation.z = Math.PI / 2;
+    pipe.position.set(W2(200), SEWER_H - 26 - i * 15, W2(40 + i * 8));
+    root.add(pipe);
+  }
+  for (let i = 0; i < 2; i++) {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, W2(320), 8), MAT.rust);
+    pipe.position.set(W2(140 + i * 250), SEWER_H - 30, W2(210));
+    root.add(pipe);
+  }
+
+  // решётка
+  const gr = grateMesh(SEWER.grate.x, SEWER.grate.y, SEWER.grate.w, SEWER.grate.h);
+  root.add(gr);
+  world.grate = gr;
+
+  // свет
+  for (const l of SEWER.lights) {
+    const li = new THREE.PointLight(l.c, l.i, 700, 1.8);
+    li.position.set(W2(l.x), 170, W2(l.y));
+    root.add(li);
+    const gl = glowSprite(l.c, 130, .3);
+    gl.position.set(W2(l.x), 176, W2(l.y));
+    root.add(gl);
+  }
+  // блики на воде
+  for (const l of SEWER.lights) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(140, 90),
+      new THREE.MeshBasicMaterial({ color: l.c, transparent: true, opacity: .07, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(W2(l.x), 1.2, W2(l.y));
+    root.add(m);
+  }
+  // пар
+  root.add(steamPuff(W2(48), 40, W2(258), 190, .13));
+  root.add(steamPuff(W2(262), 30, W2(214), 150, .1));
+  root.add(steamPuff(W2(300), 24, W2(330), 170, .09));
+
+  // укрытия: шкафы у стены
+  for (const h of [
+    { x: 24,  y: 296, w: 40, h: 52, kind: 'locker' },
+    { x: 150, y: 300, w: 40, h: 52, kind: 'cabinet' },
+    { x: 256, y: 40,  w: 38, h: 50, kind: 'locker' }
+  ]) LEVEL_ADD_HIDE(h);
+}
+function LEVEL_ADD_HIDE(h) {
+  if (!level.hides) level.hides = [];
+  if (!level.hides.some(k => k.x === h.x && k.y === h.y)) level.hides.push(h);
+  const m = hideMesh(h);
+  world.levelRoot.add(m);
+  world.hides.push(m);
+}
+
+function valveMesh(v) {
+  const g = new THREE.Group();
+  const stand = box(30, 96, 30, MAT.dark, 0, 48, 0);
+  g.add(stand);
+  const axle = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, 54, 10), MAT.metal);
+  axle.rotation.x = Math.PI / 2; axle.position.set(0, 92, -14); g.add(axle);
+  const wheel = new THREE.Group();
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(30, 5, 10, 22), MAT.rust);
+  wheel.add(rim);
+  for (let i = 0; i < 4; i++) {
+    const sp = box(56, 6, 6, MAT.rust, 0, 0, 0);
+    sp.rotation.z = i * Math.PI / 4;
+    wheel.add(sp);
+  }
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 14, 12), MAT.metal);
+  hub.rotation.x = Math.PI / 2; wheel.add(hub);
+  wheel.position.set(0, 92, -30);
+  g.add(wheel);
+  const plate = box(44, 16, 4, MAT.metal, 0, 60, -16);
+  g.add(plate);
+  const gl = glowSprite(0x8ad0a8, 150, .28); gl.position.set(0, 96, -34); g.add(gl);
+  const li = new THREE.PointLight(0x7fd0a8, .5, 420, 1.7);
+  li.position.set(0, 110, -30); g.add(li);
+  g.position.set(W2(v.x), 0, W2(v.y));
+  g.userData.wheel = wheel;
+  return g;
+}
+
+function hatchMesh(h) {
+  const g = new THREE.Group();
+  const w = W2(h.w), d = W2(h.h);
+  const frame = box(w + 12, 10, d + 12, MAT.rust, 0, 5, 0);
+  g.add(frame);
+  const hole = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color: 0x04060a }));
+  hole.rotation.x = -Math.PI / 2; hole.position.y = 9.5; g.add(hole);
+  for (const sx of [-w * .34, w * .34]) g.add(box(6, 240, 6, MAT.metal, sx, 120, 0));
+  for (let i = 0; i < 6; i++) g.add(box(w * .62, 4, 5, MAT.metal, 0, 24 + i * 38, 0));
+  const gl = glowSprite(0x9fb8a0, 260, .34); gl.position.set(0, 250, 0); g.add(gl);
+  const li = new THREE.PointLight(0xa8c8a0, .9, 620, 1.7);
+  li.position.set(0, 240, 0); g.add(li);
+  g.position.set(W2(h.x + h.w / 2), 0, W2(h.y + h.h / 2));
+  return g;
+}
+
+/* ============================================================
+   ГЛАВА 3 · ПОДВАЛ
+   ============================================================ */
+function buildBasement() {
+  scene.background = new THREE.Color(0x05060a);
+  scene.fog = new THREE.FogExp2(0x06080a, 0.0016);
+  const root = world.levelRoot;
+
+  const fw = W2(400), fd = W2(400);
+  const base = floorPlane(fw, fd, TEX.floor, 0x84817a);
+  base.position.set(W2(200), 0, W2(200));
+  root.add(base);
+  // мокрые пятна
+  for (let i = 0; i < 14; i++) {
+    const p = floorPlane(rand(60, 190), rand(60, 170), TEX.concrete, 0x4a4a44, 0.6);
+    p.position.set(rand(W2(30), W2(370)), 0.6, rand(W2(30), W2(370)));
+    p.rotation.z = rand(0, 3);
+    root.add(p);
+  }
+  root.add(ceilPlane(fw, fd, TEX.concrete, 0x55544e, BASE_H));
+
+  for (const r of BASE_WALLS) root.add(wallMesh(r, MAT.concrete, BASE_H));
+  for (const p of BASEMENT.props) root.add(sewerProp(p));
+
+  // гермодверь (заперта, пока не откроешь вентиль)
+  for (const d of doors) {
+    const m = doorMesh(d);
+    root.add(m);
+    world.doors.push(m);
+  }
+
+  // вентиль
+  const v = valveMesh(BASEMENT.valve);
+  root.add(v);
+  world.valve = v;
+  // труба от вентиля к двери — по низу, вдоль стены
+  const run = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, W2(268), 10), MAT.rust);
+  run.rotation.z = Math.PI / 2;
+  run.position.set(W2(236), 22, W2(178));
+  root.add(run);
+  const run2 = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, W2(150), 10), MAT.rust);
+  run2.rotation.x = Math.PI / 2;
+  run2.position.set(W2(360), 22, W2(240));
+  root.add(run2);
+
+  // лестница-люк наверх
+  const hm = hatchMesh(BASEMENT.hatch);
+  root.add(hm);
+  world.hatch = hm;
+
+  // трубы под потолком и у стены
+  for (let i = 0; i < 4; i++) {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, W2(340), 8), i % 2 ? MAT.rust : MAT.metal);
+    p.rotation.z = Math.PI / 2;
+    p.position.set(W2(200), BASE_H - 30 - (i % 2) * 18, W2(120 + i * 34));
+    root.add(p);
+  }
+  for (let i = 0; i < 3; i++) {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, W2(200), 8), MAT.rust);
+    p.position.set(W2(120 + i * 22), BASE_H - 40, W2(60));
+    root.add(p);
+  }
+
+  // свет
+  for (const l of BASEMENT.lights) {
+    const li = new THREE.PointLight(l.c, l.i, 760, 1.8);
+    li.position.set(W2(l.x), l.c === 0x9fb8d8 ? BASE_H - 24 : 180, W2(l.y));
+    root.add(li);
+  }
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(8, 8, 8),
+    new THREE.MeshStandardMaterial({ color: 0xffe0a0, emissive: 0xffcf80, emissiveIntensity: 2.2 }));
+  bulb.position.set(W2(220), BASE_H - 26, W2(100)); root.add(bulb);
+  const bulbLi = new THREE.PointLight(0xffcf90, .85, 620, 1.9);
+  bulbLi.position.set(W2(220), BASE_H - 30, W2(100)); root.add(bulbLi);
+  const glow = glowSprite(0xffcf90, 150, .4);
+  glow.position.set(W2(220), BASE_H - 28, W2(100)); root.add(glow);
+
+  // пар у котла
+  root.add(steamPuff(W2(78), 150, W2(216), 230, .17));
+  root.add(steamPuff(W2(90), 120, W2(210), 170, .12));
+  // капель с потолка — плоские блики
+  for (let i = 0; i < 10; i++) {
+    const m = new THREE.Mesh(new THREE.CircleGeometry(rand(14, 34), 12),
+      new THREE.MeshBasicMaterial({ color: 0x1a2420, transparent: true, opacity: .5, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(rand(W2(30), W2(360)), 1.4, rand(W2(30), W2(370)));
+    root.add(m);
+  }
+
   for (const it of level.items) {
     const m = itemMesh(it);
     root.add(m);
@@ -1545,17 +2045,18 @@ muzzleLight.position.set(24, -18, -80);
    ИГРОК
    ============================================================ */
 const player = {
-  x: 0, y: 0, r: 11 * S, hp: 100, stamina: 100, battery: 100,
+  x: 0, y: 0, r: 11 * S, hp: 100, maxHp: 100, stamina: 100, battery: 100,
   flashlight: true, crouch: false, running: false, hidden: null, hideGroup: null,
-  breath: 100, breathing: false, inv: { fuse: 0, part: 0, battery: 0, card: 0 },
-  noise: 0, stepTimer: 0, hurtTimer: 0,
+  breath: 100, breathing: false, inv: { fuse: 0, part: 0, battery: 0, card: 0, gascan: 0 },
+  noise: 0, stepTimer: 0, hurtTimer: 0, climbing: 0, climbTo: null,
   weapon: null, guns: {}, fireCd: 0, reloading: 0, recoil: 0, kickT: 0, gotGun: {},
   ang: 0, yaw: 0, pitch: 0, bob: 0, dead: false, eCooldown: 0
 };
 const state = {
   mode: 'menu', time: 0, playtime: 0, shake: 0, flashes: [], deathReason: '',
   chapter: 1, kills: 0, sawEvac: false, holding: false, holdT: 0, waveT: 0,
-  ventHint: false, ambT: 0, hbT: 0, levelId: 'cellar'
+  ventHint: false, ambT: 0, hbT: 0, levelId: 'cellar',
+  valveOpen: false, crateOpen: false, chamberHint: false
 };
 const keys = {};
 const mouse = { down: false };
@@ -1633,17 +2134,47 @@ const AU = {
    НАВИГАЦИЯ (A*) — в мировых единицах
    ============================================================ */
 const NAV = { step: 20 * S, w: 0, h: 0, grid: null };
+function levelHeight() {
+  return level.id === 'sewer' ? SEWER_H : level.id === 'basement' ? BASE_H : WALL_H;
+}
+function levelSpan() {
+  let mx = 1000, my = 620;
+  for (const r of level.walls) {
+    mx = Math.max(mx, r.x + r.w);
+    my = Math.max(my, r.y + r.h);
+  }
+  return { w: mx, h: my };
+}
+/* высота препятствия: за ящик можно залечь, поверх — стрелять */
+function solidTop(kind, H) {
+  if (kind === 'fence') return 135;
+  if (kind === 'crate') return 92;
+  if (kind === 'bench') return 82;
+  if (kind === 'sink') return 88;
+  if (kind === 'pipe') return 46;
+  if (kind === 'pump') return 120;
+  if (kind === 'shelf') return 150;
+  if (kind === 'heli') return 132;
+  if (kind === 'boiler') return 132;
+  if (kind === 'panel') return 112;
+  if (kind === 'pipes') return 112;
+  if (kind === 'hay') return 96;
+  return H;
+}
 function solidsOfLevel() {
+  const H = levelHeight();
   return level.walls.map(r => ({
     x: W2(r.x), y: W2(r.y), w: W2(r.w), h: W2(r.h), kind: r.kind || 'concrete',
+    top: solidTop(r.kind, H),
     blockSight: r.kind !== 'fence' && r.kind !== 'stain'
   }));
 }
 let SOLIDS = [];
 function buildNav() {
   SOLIDS = solidsOfLevel();
-  NAV.w = Math.ceil(W2(1000) / NAV.step);
-  NAV.h = Math.ceil(W2(620) / NAV.step);
+  const span = levelSpan();
+  NAV.w = Math.ceil(W2(span.w) / NAV.step);
+  NAV.h = Math.ceil(W2(span.h) / NAV.step);
   NAV.grid = new Uint8Array(NAV.w * NAV.h);
   const inflate = 15 * S;
   for (let gy = 0; gy < NAV.h; gy++) {
@@ -1751,6 +2282,7 @@ function losBlocked(x1, y1, x2, y2) {
     const t = i / steps, px = x1 + (x2 - x1) * t, py = y1 + (y2 - y1) * t;
     for (const w of SOLIDS) {
       if (!w.blockSight) continue;
+      if (w.top < 100) continue;          // ящик/труба: за ним не спрячешься стоя
       if (px > w.x && px < w.x + w.w && py > w.y && py < w.y + w.h) return true;
     }
     for (const d of doors) {
@@ -1926,12 +2458,41 @@ function interact() {
       return;
     }
   }
+  // вентиль в подвале
+  if (level.id === 'basement' && BASEMENT.valve) {
+    const v = { x: W2(BASEMENT.valve.x), y: W2(BASEMENT.valve.y) };
+    if (dist(p, v) < 62 * S) { turnValve(); return; }
+  }
+  // ящик с припасами в коллекторе
+  if (level.id === 'sewer' && SEWER.crate) {
+    const c = { x: W2(SEWER.crate.x), y: W2(SEWER.crate.y) };
+    if (dist(p, c) < 44 * S) { openCrate(); return; }
+  }
+  // решётка наверх
+  if (level.id === 'sewer' && SEWER.grate) {
+    const g = { x: W2(SEWER.grate.x + SEWER.grate.w / 2), y: W2(SEWER.grate.y + SEWER.grate.h / 2) };
+    if (dist(p, g) < 46 * S) { startClimb('basement'); return; }
+  }
+  // обратно вниз, если выход закрыт
+  if (level.id === 'basement' && BASEMENT.hatch) {
+    const hh = { x: W2(BASEMENT.hatch.x + BASEMENT.hatch.w / 2), y: W2(BASEMENT.hatch.y + BASEMENT.hatch.h / 2) };
+    if (dist(p, hh) < 48 * S) {
+      if (state.valveOpen) sub('Люк заклинило. Наверх хода нет.');
+      else { startClimb('sewer'); return; }
+      return;
+    }
+  }
   for (const d of doors) {
     const c = { x: W2(d.x + d.w / 2), y: W2(d.y + d.h / 2) };
     if (dist(p, c) < 48 * S) {
+      if (d.locked) {
+        AU.beep(160, .18, .12, 'square');
+        sub('Дверь заперта. Замок гидравлический — нужен вентиль.', 3.4);
+        return;
+      }
       d.closed = !d.closed;
       if (d.closed) { AU.noise(.4, .25, 180); sub('Дверь захлопнута.'); }
-      else { AU.noise(.35, .22, 220); sub('Гермодверь открыта. Она скрипит.'); }
+      else { AU.noise(.35, .22, 220); sub('Дверь открыта. Она скрипит.'); }
       buildNav();
       return;
     }
@@ -1941,6 +2502,45 @@ function interact() {
     if (!it.taken && Math.hypot(m.position.x - p.x, m.position.z - p.y) < 34 * S) { takeItem(it, m); return; }
   }
   sub('Здесь нечего взять.');
+}
+
+/* ---------- канализация: ящик, решётка, вентиль ---------- */
+function openCrate() {
+  if (state.crateOpen) { sub('Ящик пуст.'); return; }
+  state.crateOpen = true;
+  AU.shell();
+  giveGun('deagle');
+  ammoOf('deagle').reserve += 21;
+  player.hp = clamp(player.hp + 18, 0, player.maxHp);
+  sub('В разбитом ящике Desert Eagle, патроны и бинт.', 3.6);
+  updateTask(); updateHUD();
+}
+
+function startClimb(target) {
+  if (player.climbing) return;
+  if (target === 'basement' && state.valveOpen) { sub('Люк заклинило.'); return; }
+  player.climbing = 1.35;
+  player.climbTo = target;
+  mouse.down = false;
+  els.fade.classList.add('on');
+  AU.noise(.6, .2, 300);
+  sub(target === 'basement' ? 'Ты подтягиваешься на решётку — наверх, в подвал.' : 'Спускаешься обратно в коллектор.', 2.6);
+}
+
+function turnValve() {
+  if (state.valveOpen) { sub('Вентиль открыт. Дверь разблокирована.'); return; }
+  state.valveOpen = true;
+  const d = doors.find(x => x.id === 'steeldoor');
+  if (d) d.locked = false;
+  buildNav();
+  AU.noise(.7, .32, 150);
+  AU.beep(88, .7, .17, 'sawtooth');
+  setTimeout(() => AU.beep(120, .5, .13, 'sine'), 420);
+  state.shake = Math.max(state.shake, 5);
+  sub('Вентиль пошёл. Давление в линии есть — дверь разблокирована.', 4.2);
+  setTimeout(() => sub('Люк наверх заклинило. Выход один — через дверь.', 4), 4400);
+  if (world.valve) world.valve.userData.turned = true;
+  updateTask(); updateHUD();
 }
 function exitHide() {
   player.hidden = null; player.eCooldown = 0.4;
@@ -1955,6 +2555,7 @@ function takeItem(it, mesh) {
   else if (it.type === 'fuse') { player.inv.fuse++; sub(`Предохранитель ${player.inv.fuse}/3`); }
   else if (it.type === 'part') { player.inv.part++; sub('Деталь для вентиляции.'); }
   else if (it.type === 'card') { player.inv.card++; sub('Карта доступа.'); }
+  else if (it.type === 'gascan') { player.inv.gascan++; sub('Канистра. Пахнет бензином — где-то тут генератор.', 3); }
   else if (it.type === 'deagle' || it.type === 'm16') { giveGun(it.type); }
   else if (it.type === 'ammo') {
     const a = ammoOf(it.gun);
@@ -2021,16 +2622,18 @@ function addTracer(from, to) {
 function rayHit(dirX, dirY, dirZ, maxD) {
   // марш по лучу: стены (2D) и роботы (цилиндры)
   const ox = camera.position.x, oy = camera.position.y, oz = camera.position.z;
+  const H = levelHeight();
   let best = maxD, hitFoe = null, hitWall = false;
   for (let t = 6; t < maxD; t += 8) {
     const px = ox + dirX * t, py = oy + dirY * t, pz = oz + dirZ * t;
-    if (py < 0 || py > WALL_H + 40) { if (py < 0) { best = Math.min(best, t); break; } }
+    if (py < 0 || py > H + 30) { if (py < 0) { best = Math.min(best, t); break; } }
     let blocked = false;
     for (const w of SOLIDS) {
+      if (py > (w.top || H)) continue;
       if (px > w.x && px < w.x + w.w && pz > w.y && pz < w.y + w.h) { blocked = true; break; }
     }
     if (!blocked) for (const d of doors) {
-      if (d.closed && px > W2(d.x) && px < W2(d.x + d.w) && pz > W2(d.y) && pz < W2(d.y + d.h)) { blocked = true; break; }
+      if (d.closed && py < 250 && px > W2(d.x) && px < W2(d.x + d.w) && pz > W2(d.y) && pz < W2(d.y + d.h)) { blocked = true; break; }
     }
     if (blocked) { if (t < best) { best = t; hitWall = true; } break; }
     let foeHit = null;
@@ -2051,7 +2654,7 @@ function fireWeapon() {
     player.fireCd = 0.28;
     AU.beep(180, .05, .08, 'square');
     if (a.reserve > 0) startReload();
-    else subOnce('dry', 'Пусто. Патроны ищи в деревне.');
+    else subOnce('dry', 'Пусто. Патроны ищи в ящиках и на трупах.');
     return;
   }
   a.mag--;
@@ -2398,13 +3001,22 @@ const INTRO_2 = [
   { t: 'Деревня в лесу. Тишина такая, что слышно,\nкак капает с крыш и трещит костёр у избы.\n\n<span class="red">Это не своя земля.</span>\nПо улице ходят чужие посты, и они не спят.' },
   { t: 'На крыльце бросили <b>DESERT EAGLE</b> и патроны.\nВ сарае за околицей — <b>M16A1</b>.\n\n<span class="dim">[ЛКМ] огонь   [R] перезарядка   [1]/[2] оружие\n[SHIFT] бег   [E] взять   [ESC] пауза</span>\n\n<span class="red">Дойти до зелёной дымовой шашки — это эвакуация.</span>' }
 ];
+/* ============================================================
+   ГЛАВА 3 · КАНАЛИЗАЦИЯ
+   ============================================================ */
+const INTRO_3 = [
+  { t: 'БОРТ НЕ ДОШЁЛ\n\nТы помнишь только белый свет, крик пилота\nи то, как rotor выплюнул дым.\n\nПотом — вода. Ледяная, чёрная. Канал.' },
+  { t: 'Ты открыл глаза на дне бетонного лотка.\nВода по колено, сверху — свод в трубах.\n\n<span class="green">В своде — РЕШЁТКА.</span> Сквозь неё сочится\nсвет: там, наверху, подвал.\nВ стене — <span class="red">ЖЕЛЕЗНАЯ ДВЕРЬ</span>. Заперта.' },
+  { t: 'Замок на гидравлике. Чтобы дверь пошла,\nнужно давление — <b>ВЕНТИЛЬ</b>.\n\nВнизу его нет. Вентиль в подвале.\n\n<span class="dim">[E] у решётки — подтянуться наверх</span>' },
+  { t: '<span class="dim">[WASD] шаг   [МЫШЬ] обзор   [SHIFT] бег   [C] присед\n[E] действие: ящик · решётка · вентиль · дверь\n[F] фонарь   [ЛКМ] огонь   [ПРОБЕЛ] дыхание</span>\n\n<span class="red">Свет в трубах виден далеко.\nА по каналу ходят не только крысы.</span>' }
+];
 let introSet = INTRO_1;
 const intro = { i: -1, typing: null };
 
 function startIntro(chap) {
   AU.init();
-  state.chapter = chap === 2 ? 2 : 1;
-  introSet = state.chapter === 2 ? INTRO_2 : INTRO_1;
+  state.chapter = chap === 3 ? 3 : chap === 2 ? 2 : 1;
+  introSet = state.chapter === 3 ? INTRO_3 : state.chapter === 2 ? INTRO_2 : INTRO_1;
   state.mode = 'intro';
   els.hud.classList.remove('on');
   intro.i = -1;
@@ -2471,7 +3083,7 @@ function subOnce(key, text, dur) {
 function statsHTML() {
   const t = Math.floor(state.playtime);
   const mm = String((t / 60) | 0).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
-  if (level.id === 'village') {
+  if (level.id === 'village' || level.id === 'sewer' || level.id === 'basement') {
     return `<div>ВРЕМЯ<b>${mm}</b></div>
     <div>УБИТО<b>${state.kills || 0}</b></div>
     <div>ПАТРОНЫ<b>${ammoOf('deagle').reserve + ammoOf('m16').reserve}</b></div>
@@ -2510,6 +3122,18 @@ function win() {
   const next = $('btnNext');
   if (next) next.classList.add('hidden');
   if (document.exitPointerLock) document.exitPointerLock();
+  if (level.id === 'sewer' || level.id === 'basement') {
+    els.overKicker.textContent = 'ГЛАВА 3 · ДАВЛЕНИЕ';
+    els.overTitle.textContent = 'ДВЕРЬ ПОШЛА';
+    els.overBody.textContent = 'Вентиль провернулся до упора — и где-то за стеной ударила вода. ' +
+      'Гермодверь вздохнула, отошла на ладонь и поехала в сторону. За ней шлюз: ржавый трап, ' +
+      'капает, и запах мазута тянет вверх — туда, где начинается настоящий бункер. ' +
+      'Решётка за спиной осталась светлым пятном на тёмном своде.';
+    els.overStats.innerHTML = statsHTML();
+    els.btnAgain.textContent = 'ПРОЙТИ КАНАЛ ЗАНОВО';
+    showScreen('over');
+    return;
+  }
   if (level.id === 'village') {
     els.overKicker.textContent = 'ЭВАКУАЦИЯ · 06:41';
     els.overTitle.textContent = 'БОРТ ЗАБРАЛ ТЕБЯ';
@@ -2518,6 +3142,7 @@ function win() {
       'Позади осталась деревня, где каждое окно смотрело тебе в спину.';
     els.overStats.innerHTML = statsHTML();
     els.btnAgain.textContent = 'ПРОЙТИ ДЕРЕВНЮ ЗАНОВО';
+    if (next) { next.classList.remove('hidden'); next.textContent = 'В КАНАЛЫ ▸'; }
     showScreen('over');
     return;
   }
@@ -2526,15 +3151,32 @@ function win() {
   els.overBody.textContent = 'Вентиляционный ствол вывел тебя на склон. Над Кольским — низкое серое небо и мокрый снег. ' +
     'За твоей спиной, в темноте подвалов, кто-то снова запускает отсчёт. Впереди — деревня и зелёная шашка на её краю.';
   els.overStats.innerHTML = statsHTML();
-  if (next) next.classList.remove('hidden');
+  if (next) { next.classList.remove('hidden'); next.textContent = 'ВЫЙТИ НАРУЖУ ▸'; }
   els.btnAgain.textContent = 'ПРОЙТИ ПОДВАЛ ЗАНОВО';
   showScreen('over');
 }
 
 let lastAlert = 0;
+function floorName(p) {
+  if (level.id === 'village') return p.y < W2(200) ? 'СЕВЕРНАЯ ОКРАИНА' : p.y > W2(400) ? 'ЮЖНЫЙ КРАЙ' : 'ДЕРЕВНЯ · УЛИЦА';
+  if (level.id === 'sewer') {
+    if (p.x < W2(126)) return 'КОЛЛЕКТОР · ЗАВАЛ';
+    if (p.y < W2(200)) return 'КОЛЛЕКТОР · У РЕШЁТКИ';
+    if (p.x > W2(250)) return 'КОЛЛЕКТОР · ОТВОД';
+    return 'КОЛЛЕКТОР · КАНАЛ';
+  }
+  if (level.id === 'basement') {
+    if (p.x < W2(186)) return 'ПОДВАЛ · НАСОСНАЯ';
+    if (p.x > W2(274)) return 'ПОДВАЛ · ШЛЮЗ';
+    if (p.y > W2(284)) return 'ПОДВАЛ · ЛЮК';
+    return 'ПОДВАЛ · ПРОХОД';
+  }
+  const rm = roomOf(p);
+  return rm ? ROOMS[rm].name : 'КОРИДОР';
+}
 function updateHUD() {
   const p = player;
-  els.bars.hp.style.transform = `scaleX(${clamp(p.hp / 100, 0, 1)})`;
+  els.bars.hp.style.transform = `scaleX(${clamp(p.hp / (p.maxHp || 100), 0, 1)})`;
   els.bars.st.style.transform = `scaleX(${clamp(p.stamina / 100, 0, 1)})`;
   els.bars.fl.style.transform = `scaleX(${clamp(p.battery / 100, 0, 1)})`;
   els.bars.fl.classList.toggle('off', !p.flashlight);
@@ -2552,9 +3194,7 @@ function updateHUD() {
   } else { els.gunName.textContent = 'БЕЗ ОРУЖИЯ'; els.gunAmmo.textContent = '—'; els.gunAmmo.className = ''; }
 
   const rm = roomOf(p);
-  const fl = level.id === 'village'
-    ? (p.y < W2(200) ? 'СЕВЕРНАЯ ОКРАИНА' : p.y > W2(400) ? 'ЮЖНЫЙ КРАЙ' : 'ДЕРЕВНЯ · УЛИЦА')
-    : (rm ? ROOMS[rm].name : 'КОРИДОР');
+  const fl = floorName(p);
   if (els.floor.textContent !== fl) els.floor.textContent = fl;
 
   const lvl = world.enemies.reduce((m, e) => Math.max(m, e.dead ? 0 : e.state === 'hunt' ? 1 : e.state === 'search' ? .55 : 0), 0);
@@ -2570,6 +3210,16 @@ function updateHUD() {
 }
 function updateTask() {
   if (state.mode === 'win' || state.mode === 'lose') return;
+  if (level.id === 'sewer') {
+    if (!ammoOf('deagle').owned) els.task.textContent = 'Обыщи разбитый ящик у завала — за оружием не так страшно.';
+    else els.task.textContent = 'Найди решётку в своде — она выведет в подвал (северо-восточный отвод).';
+    return;
+  }
+  if (level.id === 'basement') {
+    if (!state.valveOpen) els.task.textContent = 'Найди вентиль в подвале — он даст давление и откроет дверь.';
+    else els.task.textContent = 'Дверь разблокирована. Уходи через неё — шлюз за коридором.';
+    return;
+  }
   if (level.id === 'village') {
     const dg = ammoOf('deagle'), m = ammoOf('m16');
     if (!dg.owned) els.task.textContent = 'Забрать DESERT EAGLE у люка подвала — он лежит на ступенях.';
@@ -2601,9 +3251,29 @@ function updateHint() {
     const c = { x: W2(h.x + h.w / 2), y: W2(h.y + h.h / 2) };
     if (dist(p, c) < 46 * S) { text = '<b>[E]</b> спрятаться в ' + (h.kind === 'locker' ? 'шкаф' : 'стол'); break; }
   }
+  if (!text && level.id === 'basement') {
+    const v = { x: W2(BASEMENT.valve.x), y: W2(BASEMENT.valve.y) };
+    if (dist(p, v) < 62 * S) text = state.valveOpen ? 'Вентиль открыт до упора' : '<b>[E]</b> крутить вентиль';
+    if (!text) {
+      const hh = { x: W2(BASEMENT.hatch.x + BASEMENT.hatch.w / 2), y: W2(BASEMENT.hatch.y + BASEMENT.hatch.h / 2) };
+      if (dist(p, hh) < 48 * S) text = state.valveOpen ? 'Люк заклинило' : '<b>[E]</b> спуститься обратно в коллектор';
+    }
+  }
+  if (!text && level.id === 'sewer') {
+    const c = { x: W2(SEWER.crate.x), y: W2(SEWER.crate.y) };
+    if (dist(p, c) < 44 * S) text = state.crateOpen ? 'Ящик пуст' : '<b>[E]</b> обыскать разбитый ящик';
+    if (!text) {
+      const g = { x: W2(SEWER.grate.x + SEWER.grate.w / 2), y: W2(SEWER.grate.y + SEWER.grate.h / 2) };
+      if (dist(p, g) < 46 * S) text = '<b>[E]</b> подтянуться на решётку — в подвал';
+    }
+  }
   if (!text) for (const d of doors) {
     const c = { x: W2(d.x + d.w / 2), y: W2(d.y + d.h / 2) };
-    if (dist(p, c) < 48 * S) { text = d.closed ? '<b>[E]</b> открыть гермодверь' : '<b>[E]</b> захлопнуть дверь'; break; }
+    if (dist(p, c) < 48 * S) {
+      text = d.locked ? '<b>[E]</b> дверь заперта — нужен вентиль'
+        : d.closed ? '<b>[E]</b> открыть гермодверь' : '<b>[E]</b> захлопнуть дверь';
+      break;
+    }
   }
   if (!text) for (const m of world.items) {
     const it = m.userData.item;
@@ -2674,6 +3344,26 @@ function updateWorldFx(dt) {
   }
   // вентилятор
   if (ventFan) ventFan.rotation.z += dt * (player.inv.fuse >= 3 && player.inv.part >= 1 ? 6 : .4);
+  // вентиль: проворачивается, когда открыт
+  if (world.valve && world.valve.userData.wheel) {
+    const w = world.valve.userData.wheel;
+    if (world.valve.userData.turned) w.rotation.z += dt * 2.6;
+    else w.rotation.z += Math.sin(state.time * .8) * .0016;
+  }
+  // пар
+  for (const st of world.steam) {
+    st.ph += dt * st.sp;
+    st.s.position.y = st.base + Math.sin(st.ph) * 26;
+    st.s.material.opacity = .07 + (Math.sin(st.ph * 1.7) * .5 + .5) * .12;
+    const k = 1 + Math.sin(st.ph) * .22;
+    st.s.scale.set(st.sc * k, st.sc * k, 1);
+  }
+  // вода: рябь бликов
+  for (const m of world.water) {
+    if (m.material) m.material.opacity = .74 + Math.sin(state.time * 1.3 + m.position.x * .01) * .07;
+  }
+  // луч из-под решётки
+  if (grateBeam) grateBeam.material.opacity = .08 + Math.sin(state.time * 1.6) * .025;
   // шашка эвакуации
   if (world.evac) world.evac.children.forEach(c => {
     if (c.material && c.material.transparent && c.geometry && c.geometry.type === 'ConeGeometry') {
@@ -2721,29 +3411,34 @@ function updateWorldFx(dt) {
 function resetPlayer() {
   const sp = snapFree(W2(level.spawn.x), W2(level.spawn.y));
   player.x = sp.x; player.y = sp.y;
+  player.maxHp = 100;
   player.hp = 100; player.stamina = 100; player.battery = 100;
   player.flashlight = true; player.crouch = false; player.hidden = null;
   player.breath = 100; player.breathing = false; player.hurtTimer = 0;
-  player.inv = { fuse: 0, part: 0, battery: 0, card: 0 };
+  player.climbing = 0; player.climbTo = null;
+  player.inv = { fuse: 0, part: 0, battery: 0, card: 0, gascan: 0 };
   player.noise = 0; player.stepTimer = 0; player.bob = 0;
   player.weapon = null; player.guns = {}; player.reloading = 0;
   player.fireCd = 0; player.recoil = 0; player.gotGun = {};
-  player.yaw = level.id === 'village' ? -Math.PI / 2 : Math.PI * .75;
+  player.yaw = level.id === 'village' ? -Math.PI / 2 :
+              level.id === 'sewer' ? -Math.PI * .55 :
+              level.id === 'basement' ? Math.PI * .5 : Math.PI * .75;
   player.pitch = 0;
   player.ang = Math.atan2(-Math.cos(player.yaw), -Math.sin(player.yaw));
   buildViewGun('deagle');
   viewGun.visible = false;
   els.hideov.classList.remove('on');
+  els.fade.classList.remove('on');
 }
 
 function startChapter(id) {
   level = LEVELS[id] || LEVEL;
   level.items = freshItems(level.id);   // каждый заход — чистый набор предметов
   state.levelId = level.id;
-  state.chapter = level.id === 'village' ? 2 : 1;
+  state.chapter = level.id === 'village' ? 2 : (level.id === 'sewer' || level.id === 'basement') ? 3 : 1;
   state.kills = 0; state.playtime = 0; state.shake = 0;
   state.sawEvac = false; state.holding = false; state.holdT = 0; state.waveT = 0;
-  state.ventHint = false; state.ambT = 0; state.hbT = 0;
+  state.ventHint = false; state.ambT = 0; state.hbT = 0; state.chamberHint = false;
   seenSubs.clear();
   clearWorld();
   doors = (level.doors || []).map(d => Object.assign({}, d));
@@ -2756,6 +3451,18 @@ function startChapter(id) {
     amb.color.setHex(0x4a5464); amb.intensity = 0.85;
     moon.intensity = 0.75;
     flash.distance = 3400;
+  } else if (level.id === 'sewer') {
+    buildSewer();
+    hemi.color.setHex(0x2e4a44); hemi.groundColor.setHex(0x101815); hemi.intensity = 0.3;
+    amb.color.setHex(0x2a3a36); amb.intensity = 0.34;
+    moon.intensity = 0.0;
+    flash.distance = 2400;
+  } else if (level.id === 'basement') {
+    buildBasement();
+    hemi.color.setHex(0x3a4450); hemi.groundColor.setHex(0x1a1712); hemi.intensity = 0.38;
+    amb.color.setHex(0x323a42); amb.intensity = 0.46;
+    moon.intensity = 0.0;
+    flash.distance = 2800;
   } else {
     buildBunker();
     hemi.color.setHex(0x46566a); hemi.groundColor.setHex(0x241f18); hemi.intensity = 0.5;
@@ -2764,12 +3471,7 @@ function startChapter(id) {
     flash.distance = 3000;
   }
 
-  const list = level.spawns || [
-    { kind: 'scout',  x: 600, y: 200, patrol: [{ x: 470, y: 110 }, { x: 470, y: 230 }, { x: 610, y: 230 }, { x: 610, y: 90 }] },
-    { kind: 'hunter', x: 150, y: 470, patrol: [{ x: 120, y: 470 }, { x: 240, y: 470 }, { x: 240, y: 420 }, { x: 120, y: 420 }] },
-    { kind: 'drone',  x: 600, y: 460, patrol: [{ x: 430, y: 460 }, { x: 610, y: 470 }, { x: 610, y: 530 }] },
-    { kind: 'sentry', x: 830, y: 92,  patrol: [{ x: 800, y: 90 }, { x: 920, y: 90 }, { x: 920, y: 230 }, { x: 790, y: 232 }] }
-  ];
+  const list = level.spawns || (level.id === 'basement' ? BASE_SPAWNS : SEWER_SPAWNS);
   for (const sp of list) spawnEnemy(Object.assign({}, sp));
 
   state.mode = 'play';
@@ -2777,7 +3479,15 @@ function startChapter(id) {
   showScreen(null);
   els.hud.classList.add('on');
   updateTask(); updateHUD();
-  if (state.chapter === 2) {
+  if (state.chapter === 3) {
+    if (level.id === 'sewer') {
+      sub('Вертолёт сбили. Ты в канале — вода по колено.', 4);
+      setTimeout(() => sub('В своде решётка. Под ней — лестница наверх, в подвал.', 4.6), 4300);
+    } else {
+      sub('Подвал. Пахнет мазутом и ржавой водой.', 3.6);
+      setTimeout(() => sub('Вентиль где-то здесь. Найди его — и дверь откроется.', 4.4), 3800);
+    }
+  } else if (state.chapter === 2) {
     sub('Ты выбрался. Люк за спиной, деревня впереди.', 4);
     setTimeout(() => sub('Они ходят по улице. Не стой на открытом.', 4.5), 4200);
   } else {
@@ -2786,14 +3496,40 @@ function startChapter(id) {
   }
   updateLockHint();
 }
+const SEWER_SPAWNS = [
+  { kind: 'scout',  x: 250, y: 300, patrol: [{ x: 168, y: 330 }, { x: 262, y: 330 }, { x: 262, y: 250 }, { x: 168, y: 250 }] },
+  { kind: 'drone',  x: 268, y: 150, patrol: [{ x: 268, y: 150 }, { x: 292, y: 300 }, { x: 230, y: 300 }] },
+  { kind: 'grunt',  x: 220, y: 70,  patrol: [{ x: 160, y: 60 }, { x: 286, y: 70 }, { x: 286, y: 120 }] }
+];
+const BASE_SPAWNS = [
+  { kind: 'scout', x: 250, y: 110, patrol: [{ x: 210, y: 60 }, { x: 350, y: 60 }, { x: 350, y: 170 }, { x: 210, y: 170 }] },
+  { kind: 'drone', x: 300, y: 300, patrol: [{ x: 300, y: 330 }, { x: 360, y: 250 }] }
+];
 function newGame() {
   AU.init();
-  startChapter(state.chapter === 2 ? 'village' : 'cellar');
+  state.valveOpen = false;
+  state.crateOpen = false;
+  startChapter(state.chapter === 3 ? 'sewer' : state.chapter === 2 ? 'village' : 'cellar');
 }
 
 function tick(dt) {
   state.time += dt;
   if (state.mode === 'play') {
+    // подъём/спуск по решётке — переход между уровнями главы 3
+    if (player.climbing > 0) {
+      player.climbing -= dt;
+      mouse.down = false;
+      for (const k in keys) keys[k] = false;
+      if (player.climbing <= 0 && player.climbTo) {
+        const to = player.climbTo;
+        player.climbTo = null;
+        startChapter(to);
+        return;
+      }
+      updateCamera(dt);
+      updateWorldFx(dt);
+      return;
+    }
     state.playtime += dt;
     updatePlayer(dt);
     updateEnemies(dt);
@@ -2844,6 +3580,18 @@ function tick(dt) {
           if (state.holdT <= 0) { win(); return; }
         } else subOnce('leave', 'Ты вышел из зоны. Борт не сядет — вернись к шашке.', 3.5);
       }
+    } else if (level.id === 'sewer') {
+      // на дне: подсказка про решётку и дверь, когда подходишь
+      const gr = { x: W2(SEWER.grate.x + SEWER.grate.w / 2), y: W2(SEWER.grate.y + SEWER.grate.h / 2) };
+      if (dist(player, gr) < W2(190)) subOnce('grate', 'Решётка над головой. Свет сверху — там подвал.', 4);
+    } else if (level.id === 'basement') {
+      // дверь за коридором: открылась — уходи
+      const ex = BASEMENT.exit;
+      const inside = player.x > W2(ex.x - 10) && player.x < W2(ex.x + ex.w + 30) &&
+                     player.y > W2(ex.y - 10) && player.y < W2(ex.y + ex.h + 10);
+      const dd = doors.find(x => x.id === 'steeldoor');
+      if (inside && state.valveOpen && (!dd || !dd.closed)) { win(); return; }
+      if (inside && !state.valveOpen) subOnce('locked', 'Дверь не поддаётся. Нужно давление — вентиль.', 4);
     } else {
       const v = ROOMS.vent;
       const inVent = player.x > W2(v.x + 70) && player.x < W2(v.x + v.w - 30) &&
@@ -2889,7 +3637,8 @@ addEventListener('resize', resize);
 function bindUI() {
   $('btnStart').onclick = () => { AU.init(); startIntro(1); };
   $('btnLevel2').onclick = () => { AU.init(); startIntro(2); };
-  $('btnNext').onclick = () => startIntro(2);
+  $('btnLevel3').onclick = () => { AU.init(); startIntro(3); };
+  $('btnNext').onclick = () => startIntro(state.chapter === 2 ? 3 : 2);
   els.intro.onclick = () => {
     if (els.introNext.classList.contains('on')) nextIntro();
     else if (intro.typing) { clearInterval(intro.typing); intro.typing = null; els.introLine.innerHTML = introSet[intro.i].t; els.introNext.classList.add('on'); }
